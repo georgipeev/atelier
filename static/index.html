@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Atelier — Local Photo Style Studio</title>
+  <link rel="stylesheet" href="static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true"></div>
+      <div>
+        <h1>Atelier</h1>
+        <p class="subtitle">Local Neural Photo Stylization Studio</p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <span id="cacheStatus" class="pill pill-muted">Loading catalog...</span>
+      <button id="uploadBtn" class="btn btn-secondary" type="button">Upload Photo</button>
+      <button id="downloadBtn" class="btn btn-primary" type="button" disabled>Download PNG</button>
+      <input id="fileInput" type="file" accept="image/*" hidden />
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Left Stage -->
+    <section class="stage-column">
+      <div class="stage-header">
+        <div class="view-tabs" role="tablist" aria-label="View mode">
+          <button class="view-tab active" data-view="split" type="button">Split Compare</button>
+          <button class="view-tab" data-view="result" type="button">Stylized</button>
+          <button class="view-tab" data-view="side" type="button">Side by Side</button>
+          <button class="view-tab" data-view="original" type="button">Original</button>
+        </div>
+        <div id="renderMeta" class="render-meta">No photo loaded</div>
+      </div>
+
+      <div id="canvasShell" class="canvas-shell">
+        <!-- Empty Dropzone -->
+        <div id="dropzone" class="dropzone">
+          <div class="dropzone-card">
+            <div class="dropzone-icon" aria-hidden="true">
+              <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+                <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                <path d="M21 15l-5-5L5 21"></path>
+              </svg>
+            </div>
+            <h2>Drop a photo to begin</h2>
+            <p>Transform portraits, landscapes, and snapshots into famous paintings, Studio Ghibli animation, and classic art styles — 100% locally on your PC.</p>
+            <div class="dropzone-buttons">
+              <button id="dropzoneUploadBtn" class="btn btn-primary" type="button">Choose Photo</button>
+              <button id="samplePhotoBtn" class="btn btn-ghost" type="button">Load Sample Landscape</button>
+            </div>
+            <span class="dropzone-hint">Supports JPG, PNG, WebP · up to 20 MB</span>
+          </div>
+        </div>
+
+        <!-- Split Comparison Viewer -->
+        <div id="splitViewer" class="viewer split-viewer hidden">
+          <div id="compareFrame" class="compare-frame">
+            <img id="resultImgSplit" class="compare-img" alt="Stylized photo" />
+            <div id="beforeClip" class="before-clip">
+              <img id="originalImgSplit" class="compare-img" alt="Original photo" />
+            </div>
+            <div id="sliderLine" class="slider-line" aria-hidden="true">
+              <div class="slider-knob">
+                <span>&#9664;</span><span>&#9654;</span>
+              </div>
+            </div>
+            <span class="img-tag tag-left">Original</span>
+            <span id="styleTagSplit" class="img-tag tag-right">Stylized</span>
+          </div>
+        </div>
+
+        <!-- Single Image Viewer (Stylized or Original) -->
+        <div id="singleViewer" class="viewer single-viewer hidden">
+          <img id="singleImg" class="single-img" alt="Preview" />
+          <span id="singleTag" class="img-tag tag-right">Stylized</span>
+        </div>
+
+        <!-- Side by Side Viewer -->
+        <div id="sideViewer" class="viewer side-viewer hidden">
+          <div class="side-pane">
+            <img id="sideOrigImg" alt="Original photo" />
+            <span class="img-tag tag-left">Original</span>
+          </div>
+          <div class="side-pane">
+            <img id="sideResultImg" alt="Stylized photo" />
+            <span id="sideResultTag" class="img-tag tag-right">Stylized</span>
+          </div>
+        </div>
+
+        <!-- Loading Overlay -->
+        <div id="loadingOverlay" class="loading-overlay hidden" role="status" aria-live="polite">
+          <div class="spinner"></div>
+          <div id="loadingTitle" class="loading-title">Applying style...</div>
+          <div id="loadingSub" class="loading-sub">Running locally on CPU</div>
+        </div>
+      </div>
+
+      <!-- Controls Bar -->
+      <div class="controls-bar">
+        <div class="control-group control-slider">
+          <div class="control-label-row">
+            <label for="strengthRange">Style Strength</label>
+            <span id="strengthVal" class="control-value">100%</span>
+          </div>
+          <input id="strengthRange" type="range" min="15" max="100" step="5" value="100" />
+        </div>
+
+        <div class="control-group control-toggle">
+          <label class="switch">
+            <input id="preserveColorToggle" type="checkbox" />
+            <span class="switch-track"></span>
+            <span class="switch-text">Preserve Original Colors</span>
+          </label>
+        </div>
+
+        <div class="control-group">
+          <label class="control-caption" for="resolutionSelect">Resolution</label>
+          <select id="resolutionSelect" class="select-input">
+            <option value="640">Fast (640px)</option>
+            <option value="960" selected>Balanced (960px)</option>
+            <option value="1280">High Detail (1280px)</option>
+          </select>
+        </div>
+
+        <div class="control-actions">
+          <button id="applyBtn" class="btn btn-primary" type="button" disabled>Apply Style</button>
+        </div>
+      </div>
+
+      <div id="errorBanner" class="error-banner hidden" role="alert"></div>
+    </section>
+
+    <!-- Right Gallery Sidebar -->
+    <aside class="gallery-column">
+      <div class="gallery-header">
+        <div class="gallery-title-row">
+          <h2>Style Gallery</h2>
+          <span id="styleCount" class="muted-small">0 styles</span>
+        </div>
+        <input id="searchInput" class="search-input" type="search" placeholder="Search painters, anime, sketch..." autocomplete="off" />
+        <div id="categoryTabs" class="category-tabs"></div>
+      </div>
+
+      <div id="styleGrid" class="style-grid" role="listbox" aria-label="Art styles"></div>
+
+      <div class="gallery-footer">
+        <div id="selectedInfo" class="selected-info">
+          <strong id="selectedTitle">Select a style</strong>
+          <p id="selectedDesc">Click any style card to transform your uploaded photo. First-time neural models download once and cache locally.</p>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script src="static/app.js"></script>
+</body>
+</html>

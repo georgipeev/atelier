@@ -1,0 +1,11 @@
+{
+  "slug": "atelier",
+  "title": "Atelier Photo Studio",
+  "description": "Transform photos into famous paintings (Van Gogh, Hokusai, Munch, Picasso, Seurat), Studio Ghibli animation, and classic art styles locally.",
+  "author": "Georgi",
+  "icon": "🎨",
+  "banner": "card_banner.jpg",
+  "accent": "#e09f3e",
+  "entry": "server.py",
+  "app_attr": "app"
+}
