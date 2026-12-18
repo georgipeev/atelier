@@ -16,6 +16,7 @@ from PIL import Image, ImageOps
 
 from .catalog import STYLE_BY_ID, StyleDefinition
 from .downloader import ensure_model_downloaded
+from .torch7_to_onnx import convert_torch7_to_onnx
 
 _model_cache: dict[str, Any] = {}
 _result_cache: OrderedDict[tuple[str, str, int], tuple[np.ndarray, np.ndarray]] = OrderedDict()
@@ -72,9 +73,15 @@ def _get_loaded_model(style: StyleDefinition) -> Any:
         return None
 
     if style.engine == "torch7":
-        loaded: Any = cv2.dnn.readNetFromTorch(str(path))
-        loaded.setPreferableBackend(cv2.dnn.DNN_BACKEND_OPENCV)
-        loaded.setPreferableTarget(cv2.dnn.DNN_TARGET_CPU)
+        onnx_path = path.with_suffix(".onnx")
+        try:
+            if not (onnx_path.is_file() and onnx_path.stat().st_size > 100_000):
+                convert_torch7_to_onnx(path, onnx_path)
+            loaded: Any = _create_ort_session(onnx_path)
+        except Exception:
+            loaded = cv2.dnn.readNetFromTorch(str(path))
+            loaded.setPreferableBackend(cv2.dnn.DNN_BACKEND_OPENCV)
+            loaded.setPreferableTarget(cv2.dnn.DNN_TARGET_CPU)
     else:
         loaded = _create_ort_session(path)
 
@@ -94,19 +101,34 @@ def _resize_to_max(rgb: np.ndarray, max_dim: int) -> np.ndarray:
     return cv2.resize(rgb, (new_w, new_h), interpolation=cv2.INTER_AREA)
 
 
-def _run_torch7(net: cv2.dnn.Net, rgb: np.ndarray) -> np.ndarray:
+def _run_torch7(model: Any, rgb: np.ndarray) -> np.ndarray:
     bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
     h, w = bgr.shape[:2]
+    # Pad to multiple of 4 so 2x down/upsampling keeps exact spatial alignment
+    pad_h = (4 - (h % 4)) % 4
+    pad_w = (4 - (w % 4)) % 4
+    if pad_h or pad_w:
+        bgr_in = cv2.copyMakeBorder(bgr, 0, pad_h, 0, pad_w, cv2.BORDER_REFLECT_101)
+    else:
+        bgr_in = bgr
+    ih, iw = bgr_in.shape[:2]
+
     blob = cv2.dnn.blobFromImage(
-        bgr,
+        bgr_in,
         scalefactor=1.0,
-        size=(w, h),
+        size=(iw, ih),
         mean=(103.939, 116.779, 123.680),
         swapRB=False,
         crop=False,
     )
-    net.setInput(blob)
-    out = net.forward()
+
+    if isinstance(model, ort.InferenceSession):
+        inp_name = model.get_inputs()[0].name
+        out = model.run(None, {inp_name: blob})[0]
+    else:
+        model.setInput(blob)
+        out = model.forward()
+
     out = out.reshape((3, out.shape[2], out.shape[3]))
     out[0] += 103.939
     out[1] += 116.779
@@ -114,6 +136,7 @@ def _run_torch7(net: cv2.dnn.Net, rgb: np.ndarray) -> np.ndarray:
     out = out.transpose(1, 2, 0)
     out = np.clip(out, 0, 255).astype(np.uint8)
     result_rgb = cv2.cvtColor(out, cv2.COLOR_BGR2RGB)
+    result_rgb = result_rgb[:h, :w]
     if result_rgb.shape[:2] != (h, w):
         result_rgb = cv2.resize(result_rgb, (w, h), interpolation=cv2.INTER_CUBIC)
     return result_rgb

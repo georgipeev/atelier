@@ -227,17 +227,47 @@
     }
   }
 
-  function loadPhotoFile(file) {
+  async function prepareUploadFile(file) {
+    // Downscale huge camera photos (e.g. 20 MP) once in the browser to max 1600px
+    // so switching styles doesn't re-upload and decode tens of megapixels every click.
+    const MAX_WORKING_DIM = 1600;
+    try {
+      const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+      const longest = Math.max(bitmap.width, bitmap.height);
+      if (longest <= MAX_WORKING_DIM) {
+        bitmap.close();
+        return file;
+      }
+      const scale = MAX_WORKING_DIM / longest;
+      const w = Math.max(64, Math.round(bitmap.width * scale));
+      const h = Math.max(64, Math.round(bitmap.height * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(bitmap, 0, 0, w, h);
+      bitmap.close();
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.94));
+      if (!blob) return file;
+      const cleanName = file.name.replace(/\.[^.]+$/, "") + ".jpg";
+      return new File([blob], cleanName, { type: "image/jpeg" });
+    } catch {
+      return file;
+    }
+  }
+
+  async function loadPhotoFile(file) {
     if (!file || !file.type.startsWith("image/")) {
       showError("Please choose a valid image file (JPG, PNG, or WebP).");
       return;
     }
     showError(null);
+    const prepared = await prepareUploadFile(file);
     if (state.originalUrl) URL.revokeObjectURL(state.originalUrl);
     if (state.resultUrl) URL.revokeObjectURL(state.resultUrl);
 
-    state.photoFile = file;
-    state.originalUrl = URL.createObjectURL(file);
+    state.photoFile = prepared;
+    state.originalUrl = URL.createObjectURL(prepared);
     state.resultUrl = null;
     state.resultBlob = null;
     renderMeta.textContent = `Loaded: ${file.name}`;
