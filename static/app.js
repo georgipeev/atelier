@@ -7,6 +7,9 @@
     selectedStyleId: null,
     viewMode: "split",
     sliderPct: 50,
+    zoom: 1,
+    panX: 0,
+    panY: 0,
     photoFile: null,
     originalUrl: null,
     resultUrl: null,
@@ -41,6 +44,11 @@
   const sideOrigImg = document.getElementById("sideOrigImg");
   const sideResultImg = document.getElementById("sideResultImg");
   const sideResultTag = document.getElementById("sideResultTag");
+
+  const zoomHud = document.getElementById("zoomHud");
+  const zoomOutBtn = document.getElementById("zoomOutBtn");
+  const zoomResetBtn = document.getElementById("zoomResetBtn");
+  const zoomInBtn = document.getElementById("zoomInBtn");
 
   const loadingOverlay = document.getElementById("loadingOverlay");
   const loadingTitle = document.getElementById("loadingTitle");
@@ -174,18 +182,83 @@
     sliderLine.style.left = `${pct}%`;
   }
 
+  function applyZoomTransform() {
+    if (state.zoom <= 1.005) {
+      state.zoom = 1;
+      state.panX = 0;
+      state.panY = 0;
+    } else {
+      const refRect = canvasShell.getBoundingClientRect();
+      const maxX = (refRect.width * (state.zoom - 1)) / 2 + 120;
+      const maxY = (refRect.height * (state.zoom - 1)) / 2 + 120;
+      state.panX = Math.max(-maxX, Math.min(maxX, state.panX));
+      state.panY = Math.max(-maxY, Math.min(maxY, state.panY));
+    }
+
+    const t = `translate(${state.panX.toFixed(1)}px, ${state.panY.toFixed(1)}px) scale(${state.zoom.toFixed(4)})`;
+    compareFrame.style.transform = t;
+    singleImg.style.transform = t;
+    sideOrigImg.style.transform = t;
+    sideResultImg.style.transform = t;
+
+    const zoomed = state.zoom > 1.005;
+    [splitViewer, singleViewer, sideViewer].forEach((v) => {
+      v.classList.toggle("is-zoomed", zoomed);
+    });
+    zoomResetBtn.textContent = `${Math.round(state.zoom * 100)}%`;
+  }
+
+  function resetZoom() {
+    state.zoom = 1;
+    state.panX = 0;
+    state.panY = 0;
+    applyZoomTransform();
+  }
+
+  function zoomAt(targetZoom, clientX = null, clientY = null) {
+    const oldZoom = state.zoom;
+    const newZoom = Math.max(1, Math.min(6, targetZoom));
+    if (Math.abs(newZoom - oldZoom) < 1e-4) return;
+
+    if (clientX !== null && clientY !== null && newZoom > 1.005) {
+      // Anchor zoom to the active pane center so Side-by-Side zooms both panes accurately
+      let anchorEl = canvasShell;
+      if (state.viewMode === "side") {
+        const panes = sideViewer.querySelectorAll(".side-pane");
+        for (const p of panes) {
+          const r = p.getBoundingClientRect();
+          if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+            anchorEl = p;
+            break;
+          }
+        }
+      }
+      const rect = anchorEl.getBoundingClientRect();
+      const dx = clientX - (rect.left + rect.width / 2);
+      const dy = clientY - (rect.top + rect.height / 2);
+      const ratio = newZoom / oldZoom;
+      state.panX = dx - (dx - state.panX) * ratio;
+      state.panY = dy - (dy - state.panY) * ratio;
+    }
+
+    state.zoom = newZoom;
+    applyZoomTransform();
+  }
+
   function refreshViewerVisibility() {
     if (!state.originalUrl) {
       dropzone.classList.remove("hidden");
       splitViewer.classList.add("hidden");
       singleViewer.classList.add("hidden");
       sideViewer.classList.add("hidden");
+      zoomHud.classList.add("hidden");
       applyBtn.disabled = true;
       downloadBtn.disabled = true;
       return;
     }
 
     dropzone.classList.add("hidden");
+    zoomHud.classList.remove("hidden");
     applyBtn.disabled = !state.selectedStyleId;
     downloadBtn.disabled = !state.resultBlob;
 
@@ -270,6 +343,7 @@
     state.originalUrl = URL.createObjectURL(prepared);
     state.resultUrl = null;
     state.resultBlob = null;
+    resetZoom();
     renderMeta.textContent = `Loaded: ${file.name}`;
     refreshViewerVisibility();
 
@@ -519,8 +593,13 @@
     if (file) loadPhotoFile(file);
   });
 
-  // Comparison slider dragging
-  let draggingSlider = false;
+  // Comparison slider + Pan when zoomed
+  let interactionMode = null; // "slider" | "pan" | null
+  let panStartX = 0;
+  let panStartY = 0;
+  let panOriginX = 0;
+  let panOriginY = 0;
+
   function setSliderFromPointer(clientX) {
     const rect = compareFrame.getBoundingClientRect();
     if (!rect.width) return;
@@ -528,22 +607,83 @@
     updateSliderVisuals();
   }
 
-  compareFrame.addEventListener("pointerdown", (e) => {
-    draggingSlider = true;
-    compareFrame.setPointerCapture(e.pointerId);
-    setSliderFromPointer(e.clientX);
+  function startPan(el, e) {
+    interactionMode = "pan";
+    panStartX = e.clientX;
+    panStartY = e.clientY;
+    panOriginX = state.panX;
+    panOriginY = state.panY;
+    el.setPointerCapture(e.pointerId);
+    [splitViewer, singleViewer, sideViewer].forEach((v) => v.classList.add("is-panning"));
+  }
+
+  function endInteraction() {
+    interactionMode = null;
+    [splitViewer, singleViewer, sideViewer].forEach((v) => v.classList.remove("is-panning"));
+  }
+
+  splitViewer.addEventListener("pointerdown", (e) => {
+    if (!state.originalUrl || e.button !== 0) return;
+    const lineRect = sliderLine.getBoundingClientRect();
+    const nearSlider = Math.abs(e.clientX - (lineRect.left + lineRect.width / 2)) <= 26;
+    if (state.zoom <= 1.005 || nearSlider) {
+      interactionMode = "slider";
+      splitViewer.setPointerCapture(e.pointerId);
+      setSliderFromPointer(e.clientX);
+    } else {
+      startPan(splitViewer, e);
+    }
   });
 
-  compareFrame.addEventListener("pointermove", (e) => {
-    if (!draggingSlider) return;
-    setSliderFromPointer(e.clientX);
+  splitViewer.addEventListener("pointermove", (e) => {
+    if (interactionMode === "slider") {
+      setSliderFromPointer(e.clientX);
+    } else if (interactionMode === "pan") {
+      state.panX = panOriginX + (e.clientX - panStartX);
+      state.panY = panOriginY + (e.clientY - panStartY);
+      applyZoomTransform();
+    }
   });
 
-  ["pointerup", "pointercancel"].forEach((evt) => {
-    compareFrame.addEventListener(evt, () => {
-      draggingSlider = false;
+  [singleViewer, sideViewer].forEach((viewer) => {
+    viewer.addEventListener("pointerdown", (e) => {
+      if (!state.originalUrl || e.button !== 0 || state.zoom <= 1.005) return;
+      startPan(viewer, e);
+    });
+    viewer.addEventListener("pointermove", (e) => {
+      if (interactionMode !== "pan") return;
+      state.panX = panOriginX + (e.clientX - panStartX);
+      state.panY = panOriginY + (e.clientY - panStartY);
+      applyZoomTransform();
     });
   });
+
+  [splitViewer, singleViewer, sideViewer].forEach((viewer) => {
+    ["pointerup", "pointercancel"].forEach((evt) => {
+      viewer.addEventListener(evt, endInteraction);
+    });
+    viewer.addEventListener("dblclick", () => {
+      if (state.originalUrl) resetZoom();
+    });
+  });
+
+  // Mouse wheel & trackpad zoom
+  canvasShell.addEventListener(
+    "wheel",
+    (e) => {
+      if (!state.originalUrl) return;
+      e.preventDefault();
+      // Normalize pixel/line delta across mouse wheels and Mac trackpads
+      const delta = e.deltaMode === 1 ? e.deltaY * 18 : e.deltaY;
+      const factor = Math.exp(-delta * 0.0022);
+      zoomAt(state.zoom * factor, e.clientX, e.clientY);
+    },
+    { passive: false }
+  );
+
+  zoomInBtn.addEventListener("click", () => zoomAt(state.zoom * 1.35));
+  zoomOutBtn.addEventListener("click", () => zoomAt(state.zoom / 1.35));
+  zoomResetBtn.addEventListener("click", resetZoom);
 
   // View mode tabs
   document.querySelectorAll(".view-tab").forEach((tab) => {
@@ -551,6 +691,7 @@
       document.querySelectorAll(".view-tab").forEach((t) => t.classList.remove("active"));
       tab.classList.add("active");
       state.viewMode = tab.dataset.view;
+      resetZoom();
       refreshViewerVisibility();
     });
   });

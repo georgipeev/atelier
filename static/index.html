@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Atelier — Local Photo Style Studio</title>
-  <link rel="stylesheet" href="static/styles.css?v=3" />
+  <link rel="stylesheet" href="static/styles.css?v=4" />
 </head>
 <body>
   <header class="topbar">
@@ -70,9 +70,9 @@
                 <span>&#9664;</span><span>&#9654;</span>
               </div>
             </div>
-            <span class="img-tag tag-left">Original</span>
-            <span id="styleTagSplit" class="img-tag tag-right">Stylized</span>
           </div>
+          <span class="img-tag tag-left">Original</span>
+          <span id="styleTagSplit" class="img-tag tag-right">Stylized</span>
         </div>
 
         <!-- Single Image Viewer (Stylized or Original) -->
@@ -91,6 +91,13 @@
             <img id="sideResultImg" alt="Stylized photo" />
             <span id="sideResultTag" class="img-tag tag-right">Stylized</span>
           </div>
+        </div>
+
+        <!-- Zoom HUD -->
+        <div id="zoomHud" class="zoom-hud hidden" aria-label="Zoom controls">
+          <button id="zoomOutBtn" class="zoom-btn" type="button" title="Zoom out">−</button>
+          <button id="zoomResetBtn" class="zoom-readout" type="button" title="Reset zoom (double-click)">100%</button>
+          <button id="zoomInBtn" class="zoom-btn" type="button" title="Zoom in">+</button>
         </div>
 
         <!-- Loading Overlay -->
@@ -159,6 +166,6 @@
     </aside>
   </main>
 
-  <script src="static/app.js?v=3"></script>
+  <script src="static/app.js?v=4"></script>
 </body>
 </html>
