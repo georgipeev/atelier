@@ -138,10 +138,10 @@
     styleGrid.innerHTML = "";
 
     for (const style of filtered) {
-      const card = document.createElement("button");
-      card.type = "button";
+      const card = document.createElement("div");
       card.className = "style-card" + (style.id === state.selectedStyleId ? " selected" : "");
       card.setAttribute("role", "option");
+      card.setAttribute("tabindex", "0");
       card.setAttribute("aria-selected", String(style.id === state.selectedStyleId));
 
       const [c1, c2, c3] = style.palette;
@@ -153,7 +153,7 @@
 
       card.innerHTML = `
         <div class="style-swatch" style="background: linear-gradient(135deg, ${c1} 0%, ${c2} 52%, ${c3} 100%);">
-          <img class="style-preview-img" src="static/previews/${style.id}.jpg?v=1" alt="${style.name} example" loading="lazy" onerror="this.style.display='none'" />
+          <img class="style-preview-img" src="static/previews/${style.id}.jpg?v=2" alt="${style.name} example" loading="lazy" onerror="this.style.display='none'" />
           <span class="swatch-badge">${style.badge}</span>
           <span class="cache-dot ${style.cached ? "ready" : ""}" title="${style.cached ? "Ready locally" : "Downloads on first use"}"></span>
         </div>
@@ -166,12 +166,20 @@
         </div>
       `;
 
-      card.addEventListener("click", () => {
+      const selectAndApply = () => {
         state.selectedStyleId = style.id;
         renderStyleGrid();
         updateSelectedFooter();
         if (state.photoFile) {
           runStylize();
+        }
+      };
+
+      card.addEventListener("click", selectAndApply);
+      card.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          selectAndApply();
         }
       });
 
