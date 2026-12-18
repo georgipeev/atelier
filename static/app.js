@@ -344,12 +344,8 @@
     state.resultUrl = null;
     state.resultBlob = null;
     resetZoom();
-    renderMeta.textContent = `Loaded: ${file.name}`;
+    renderMeta.textContent = `Loaded: ${file.name} · Select a style or click Apply`;
     refreshViewerVisibility();
-
-    if (state.selectedStyleId) {
-      runStylize();
-    }
   }
 
   async function runStylize() {
@@ -701,15 +697,15 @@
     strengthVal.textContent = `${strengthRange.value}%`;
   });
   strengthRange.addEventListener("change", () => {
-    if (state.photoFile && state.selectedStyleId) runStylize();
+    if (state.photoFile && state.selectedStyleId && state.resultUrl) runStylize();
   });
 
   applyBtn.addEventListener("click", runStylize);
   preserveColorToggle.addEventListener("change", () => {
-    if (state.photoFile && state.selectedStyleId) runStylize();
+    if (state.photoFile && state.selectedStyleId && state.resultUrl) runStylize();
   });
   resolutionSelect.addEventListener("change", () => {
-    if (state.photoFile && state.selectedStyleId) runStylize();
+    if (state.photoFile && state.selectedStyleId && state.resultUrl) runStylize();
   });
 
   searchInput.addEventListener("input", () => {
