@@ -48,7 +48,7 @@ async def stylize(
     style_id: str = Form(...),
     strength: float = Form(1.0),
     preserve_color: bool = Form(False),
-    max_dim: int = Form(960),
+    max_dim: int = Form(640),
 ) -> Response:
     if style_id not in STYLE_BY_ID:
         raise HTTPException(status_code=404, detail=f"Unknown style '{style_id}'.")

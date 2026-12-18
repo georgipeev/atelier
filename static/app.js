@@ -529,6 +529,9 @@
   strengthRange.addEventListener("input", () => {
     strengthVal.textContent = `${strengthRange.value}%`;
   });
+  strengthRange.addEventListener("change", () => {
+    if (state.photoFile && state.selectedStyleId) runStylize();
+  });
 
   applyBtn.addEventListener("click", runStylize);
   preserveColorToggle.addEventListener("change", () => {

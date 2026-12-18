@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 import io
+import os
 import threading
 import time
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +18,8 @@ from .catalog import STYLE_BY_ID, StyleDefinition
 from .downloader import ensure_model_downloaded
 
 _model_cache: dict[str, Any] = {}
+_result_cache: OrderedDict[tuple[str, str, int], tuple[np.ndarray, np.ndarray]] = OrderedDict()
+_MAX_RESULT_CACHE = 12
 _cache_lock = threading.Lock()
 _inference_lock = threading.Lock()
 
@@ -23,11 +28,36 @@ def _create_ort_session(path: Path) -> ort.InferenceSession:
     opts = ort.SessionOptions()
     opts.log_severity_level = 3  # Suppress verbose graph warnings
     opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-    return ort.InferenceSession(
+    cpu_count = os.cpu_count() or 4
+    opts.intra_op_num_threads = max(1, min(cpu_count, 8))
+    opts.inter_op_num_threads = 1
+
+    cpu_sess = ort.InferenceSession(
         str(path),
         sess_options=opts,
         providers=["CPUExecutionProvider"],
     )
+
+    # On Apple Silicon macOS, CoreML accelerates fixed-shape ONNX models on the
+    # Neural Engine / GPU, whereas dynamic-shape graphs incur recompilation overhead.
+    available = ort.get_available_providers()
+    if "CoreMLExecutionProvider" in available:
+        inp_shape = cpu_sess.get_inputs()[0].shape
+        is_static = all(isinstance(d, int) and d > 0 for d in inp_shape)
+        if is_static:
+            try:
+                return ort.InferenceSession(
+                    str(path),
+                    sess_options=opts,
+                    providers=[
+                        ("CoreMLExecutionProvider", {"MLComputeUnits": "ALL"}),
+                        "CPUExecutionProvider",
+                    ],
+                )
+            except Exception:
+                return cpu_sess
+
+    return cpu_sess
 
 
 def _get_loaded_model(style: StyleDefinition) -> Any:
@@ -43,6 +73,8 @@ def _get_loaded_model(style: StyleDefinition) -> Any:
 
     if style.engine == "torch7":
         loaded: Any = cv2.dnn.readNetFromTorch(str(path))
+        loaded.setPreferableBackend(cv2.dnn.DNN_BACKEND_OPENCV)
+        loaded.setPreferableTarget(cv2.dnn.DNN_TARGET_CPU)
     else:
         loaded = _create_ort_session(path)
 
@@ -113,8 +145,8 @@ def _run_onnx_fns(session: ort.InferenceSession, rgb: np.ndarray) -> np.ndarray:
     tile_w = inp_shape[3] if isinstance(inp_shape[3], int) else 224
 
     h, w = rgb.shape[:2]
-    # Keep tiling brisk on CPU while preserving crisp brushwork
-    work_max = 672
+    # Keep tiling brisk on laptop CPUs while preserving crisp brushwork
+    work_max = min(max(h, w), 512)
     if max(h, w) > work_max:
         work = _resize_to_max(rgb, work_max)
     else:
@@ -130,7 +162,7 @@ def _run_onnx_fns(session: ort.InferenceSession, rgb: np.ndarray) -> np.ndarray:
         padded = work
 
     ph, pw = padded.shape[:2]
-    overlap = 56
+    overlap = 32
     stride_y = tile_h - overlap
     stride_x = tile_w - overlap
 
@@ -315,7 +347,7 @@ def stylize_image_bytes(
     style_id: str,
     strength: float = 1.0,
     preserve_color: bool = False,
-    max_dim: int = 960,
+    max_dim: int = 640,
 ) -> tuple[bytes, dict[str, Any]]:
     if style_id not in STYLE_BY_ID:
         raise ValueError(f"Unknown style '{style_id}'.")
@@ -325,28 +357,49 @@ def stylize_image_bytes(
     max_dim = int(np.clip(max_dim, 320, 1600))
 
     t0 = time.perf_counter()
+    img_hash = hashlib.sha256(image_bytes).hexdigest()[:16]
+    cache_key = (img_hash, style_id, max_dim)
 
-    # Load and fix EXIF orientation
-    with Image.open(io.BytesIO(image_bytes)) as img:
-        img = ImageOps.exif_transpose(img).convert("RGB")
-        rgb = np.array(img, dtype=np.uint8)
+    cached_entry: tuple[np.ndarray, np.ndarray] | None = None
+    with _cache_lock:
+        if cache_key in _result_cache:
+            _result_cache.move_to_end(cache_key)
+            cached_entry = _result_cache[cache_key]
 
-    work_rgb = _resize_to_max(rgb, max_dim)
+    if cached_entry is not None:
+        work_rgb, raw_styled_rgb = cached_entry
+        t_model = time.perf_counter()
+        styled_rgb = raw_styled_rgb
+    else:
+        # Load and fix EXIF orientation
+        with Image.open(io.BytesIO(image_bytes)) as img:
+            img = ImageOps.exif_transpose(img).convert("RGB")
+            rgb = np.array(img, dtype=np.uint8)
 
-    model = _get_loaded_model(style)
-    t_model = time.perf_counter()
+        work_rgb = _resize_to_max(rgb, max_dim)
 
-    with _inference_lock:
-        if style.engine == "torch7":
-            styled_rgb = _run_torch7(model, work_rgb)
-        elif style.engine == "onnx_fns":
-            styled_rgb = _run_onnx_fns(model, work_rgb)
-        elif style.engine == "onnx_animegan":
-            styled_rgb = _run_onnx_animegan(model, work_rgb)
-        elif style.engine == "algorithmic":
-            styled_rgb = _run_algorithmic(style.id, work_rgb)
-        else:
-            raise ValueError(f"Unsupported engine '{style.engine}'.")
+        model = _get_loaded_model(style)
+        t_model = time.perf_counter()
+
+        with _inference_lock:
+            if style.engine == "torch7":
+                raw_styled_rgb = _run_torch7(model, work_rgb)
+            elif style.engine == "onnx_fns":
+                raw_styled_rgb = _run_onnx_fns(model, work_rgb)
+            elif style.engine == "onnx_animegan":
+                raw_styled_rgb = _run_onnx_animegan(model, work_rgb)
+            elif style.engine == "algorithmic":
+                raw_styled_rgb = _run_algorithmic(style.id, work_rgb)
+            else:
+                raise ValueError(f"Unsupported engine '{style.engine}'.")
+
+        with _cache_lock:
+            _result_cache[cache_key] = (work_rgb, raw_styled_rgb)
+            _result_cache.move_to_end(cache_key)
+            while len(_result_cache) > _MAX_RESULT_CACHE:
+                _result_cache.popitem(last=False)
+
+        styled_rgb = raw_styled_rgb
 
     if preserve_color:
         styled_rgb = _preserve_original_colors(work_rgb, styled_rgb)
@@ -357,7 +410,7 @@ def stylize_image_bytes(
         )
 
     out_buf = io.BytesIO()
-    Image.fromarray(styled_rgb).save(out_buf, format="PNG", optimize=True)
+    Image.fromarray(styled_rgb).save(out_buf, format="PNG", compress_level=1)
     elapsed_ms = int((time.perf_counter() - t0) * 1000)
     infer_ms = int((time.perf_counter() - t_model) * 1000)
 
