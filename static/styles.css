@@ -706,17 +706,18 @@ input[type="range"] {
 
 .style-grid {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 14px 16px;
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 16px;
-  align-content: start;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
 .style-card {
   display: flex;
   flex-direction: column;
+  flex: 0 0 auto;
   width: 100%;
   background: var(--surface-2);
   border: 2px solid var(--border);
@@ -747,8 +748,8 @@ input[type="range"] {
 
 .style-swatch {
   width: 100%;
-  height: 245px;
-  flex: 0 0 245px;
+  height: 220px;
+  flex: 0 0 220px;
   position: relative;
   overflow: hidden;
   background-color: #11141c;
@@ -882,6 +883,8 @@ input[type="range"] {
   }
   .style-grid {
     max-height: 620px;
+    display: grid;
     grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    grid-auto-rows: max-content;
   }
 }
