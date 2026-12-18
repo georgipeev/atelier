@@ -153,13 +153,16 @@
 
       card.innerHTML = `
         <div class="style-swatch" style="background: linear-gradient(135deg, ${c1} 0%, ${c2} 52%, ${c3} 100%);">
+          <img class="style-preview-img" src="static/previews/${style.id}.jpg?v=1" alt="${style.name} example" loading="lazy" onerror="this.style.display='none'" />
           <span class="swatch-badge">${style.badge}</span>
           <span class="cache-dot ${style.cached ? "ready" : ""}" title="${style.cached ? "Ready locally" : "Downloads on first use"}"></span>
         </div>
         <div class="style-body">
           <span class="style-name">${style.name}</span>
-          <span class="style-artist">${style.artist}</span>
-          <span class="style-meta">${cacheLabel}</span>
+          <div class="style-subrow">
+            <span class="style-artist">${style.artist}</span>
+            <span class="style-meta">${cacheLabel}</span>
+          </div>
         </div>
       `;
 
