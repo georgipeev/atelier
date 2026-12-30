@@ -1,10 +1,8 @@
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
-$python = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
-if (-not (Test-Path $python)) {
-    Write-Host "Virtual environment not found. Creating .venv..."
-    python -m venv .venv
-    & $python -m pip install -r requirements.txt
+if (-not (Test-Path (Join-Path $PSScriptRoot ".venv"))) {
+    Write-Host "Virtual environment not found. Running uv sync..."
+    uv sync
 }
 Write-Host "Starting Atelier Photo Style Studio at http://127.0.0.1:8000"
-& $python -m uvicorn server:app --host 127.0.0.1 --port 8000
+uv run uvicorn server:app --host 127.0.0.1 --port 8000

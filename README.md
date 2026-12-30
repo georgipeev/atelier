@@ -11,8 +11,15 @@ A 100% local web app for transforming photos into recognizable famous-painter, a
 
 ## Running
 
+```bash
+uv sync
+uv run python server.py
+```
+
+Or on Windows PowerShell:
+
 ```powershell
-cd e:\python\atelier
+cd P:\python\atelier
 .\run.ps1
 ```
 
